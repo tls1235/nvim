@@ -30,3 +30,87 @@ vim.keymap.set("n", "<A-c>", "<cmd>BufferLineMoveNext<cr>", { desc = "Move buffe
 vim.keymap.set("n", "<A-z>", function()
   Snacks.bufdelete()
 end, { desc = "Delete current buffer" })
+
+-- fast macro: <count><leader>M<register> (e.g. 9999<leader>Ma)
+-- pauses nearly everything that reacts to edits, then restores it afterward
+local detach_lsp = true -- set to false if LSP re-attaching ever causes trouble
+
+vim.keymap.set("n", "Q", function()
+  local count = vim.v.count1
+  local reg = vim.fn.nr2char(vim.fn.getchar())
+  local buf = vim.api.nvim_get_current_buf()
+  local restore = {}
+  local function later(fn)
+    table.insert(restore, fn)
+  end
+
+  -- plain options
+  local opts = {
+    hlsearch = false,
+    incsearch = false,
+    lazyredraw = true,
+    cursorline = false,
+    cursorcolumn = false,
+    showmatch = false,
+    wrapscan = false, -- search fails at end of file instead of wrapping
+  }
+  for opt, val in pairs(opts) do
+    local old = vim.o[opt]
+    vim.o[opt] = val
+    later(function()
+      vim.o[opt] = old
+    end)
+  end
+
+  -- treesitter highlighting
+  pcall(vim.treesitter.stop, buf)
+  later(function()
+    pcall(vim.treesitter.start, buf)
+  end)
+
+  -- diagnostics
+  if vim.diagnostic.is_enabled({ bufnr = buf }) then
+    vim.diagnostic.enable(false, { bufnr = buf })
+    later(function()
+      vim.diagnostic.enable(true, { bufnr = buf })
+    end)
+  end
+
+  -- blink.cmp completion for this buffer
+  local old_completion = vim.b[buf].completion
+  vim.b[buf].completion = false
+  later(function()
+    vim.b[buf].completion = old_completion
+  end)
+
+  -- snacks indent guides and smooth scroll
+  for _, name in ipairs({ "indent", "scroll" }) do
+    local mod = Snacks and Snacks[name]
+    if mod and mod.enabled then
+      pcall(mod.disable)
+      later(function()
+        pcall(mod.enable)
+      end)
+    end
+  end
+
+  -- LSP: stop sending didChange for every edit
+  if detach_lsp then
+    for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf })) do
+      pcall(vim.lsp.buf_detach_client, buf, client.id)
+      later(function()
+        pcall(vim.lsp.buf_attach_client, buf, client.id)
+      end)
+    end
+  end
+
+  -- autocmds off, run the macro series, autocmds back on
+  local old_ei = vim.o.eventignore
+  vim.o.eventignore = "all"
+  pcall(vim.api.nvim_feedkeys, count .. "@" .. reg, "x", false)
+  vim.o.eventignore = old_ei
+
+  for i = #restore, 1, -1 do
+    pcall(restore[i])
+  end
+end, { desc = "Run macro fast" })

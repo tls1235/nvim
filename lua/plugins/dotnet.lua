@@ -51,6 +51,7 @@ return {
             html = {
               format = {
                 wrapLineLength = 0,
+                contentUnformatted = "pre,code,textarea",
               },
             },
           },
