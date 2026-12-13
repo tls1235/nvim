@@ -33,7 +33,7 @@ end, { desc = "Delete current buffer" })
 
 -- fast macro: <count><leader>M<register> (e.g. 9999<leader>Ma)
 -- pauses nearly everything that reacts to edits, then restores it afterward
-local detach_lsp = true -- set to false if LSP re-attaching ever causes trouble
+local detach_lsp = false -- set to false if LSP re-attaching ever causes trouble
 
 vim.keymap.set("n", "Q", function()
   local count = vim.v.count1
